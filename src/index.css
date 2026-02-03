@@ -1,0 +1,28 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-gray-50 text-gray-900;
+    font-family: 'Inter', system-ui, sans-serif;
+  }
+}
+
+@layer utilities {
+  .gradient-soft {
+    background: linear-gradient(135deg, #1a3d2b 0%, #1f4a33 50%, #235b3c 100%);
+  }
+  
+  .gradient-button {
+    background: linear-gradient(135deg, #235b3c 0%, #1f4a33 100%);
+  }
+  
+  .gradient-button:hover {
+    background: linear-gradient(135deg, #1f4a33 0%, #1a3d2b 100%);
+  }
+  
+  .gradient-green-light {
+    background: linear-gradient(135deg, #5bb07d 0%, #38915c 100%);
+  }
+}
