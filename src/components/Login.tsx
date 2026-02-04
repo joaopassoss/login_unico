@@ -1,34 +1,27 @@
 import { useState, FormEvent } from 'react'
-import { loginWithCredentials, login } from '../config/keycloak'
+import { useNavigate } from 'react-router-dom'
 
 const Login = () => {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const navigate = useNavigate()
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     setError(null)
     setLoading(true)
 
-    try {
-      // Redirecionar para login do Keycloak com sugestão de username
-      // O Keycloak irá mostrar sua página de login onde o usuário pode inserir as credenciais
-      loginWithCredentials(username)
-    } catch (err: any) {
-      console.error('Erro no login:', err)
-      setError(
-        err?.errorDescription || 
-        err?.error || 
-        'Erro ao iniciar processo de login. Por favor, tente novamente.'
-      )
+    // Simula um pequeno delay para mostrar o loading
+    setTimeout(() => {
       setLoading(false)
-    }
+      navigate('/dashboard')
+    }, 500)
   }
 
   const handleKeycloakLogin = () => {
-    login()
+    navigate('/dashboard')
   }
 
   return (
@@ -51,36 +44,43 @@ const Login = () => {
             </div>
 
             {/* Conteúdo */}
-            <div className="relative z-10 h-full flex flex-col justify-start pt-12 p-12 text-white">
-              {/* Imagem centralizada acima do título */}
-              <div className="flex justify-center mb-12">
+            <div className="relative z-10 h-full flex flex-col justify-center items-center pt-8 p-12 text-white">
+              {/* Imagem vetorizada do Tribunal de Contas */}
+              <div className="flex justify-center mb-4 w-full">
                 <img 
-                  src="/logo.png" 
-                  alt="Logo" 
-                  className="max-w-xs max-h-32 object-contain"
+                  src="/vetorizacao.png" 
+                  alt="Tribunal de Contas do Estado do Acre" 
+                  className="max-w-full max-h-64 object-contain opacity-90"
                 />
               </div>
               
-              <h1 className="text-5xl lg:text-6xl font-bold mb-6 text-white text-center">
-                Portifólio de Sistemas
+              <h1 className="font-bold mb-6 text-white text-center" style={{ fontSize: 'clamp(2rem, 4vw, 3rem)' }}>
+                Portal do Jurisdicionado
               </h1>
         
-              <p className="text-lg lg:text-xl text-green-50 leading-relaxed max-w-xl text-center mx-auto">
-                Bem vindo ao Portifólio de Sistemas do Tribunal de Contas do Estado do Acre.
+              <p className="text-green-50 leading-relaxed max-w-xl text-center mx-auto" style={{ fontSize: 'clamp(0.875rem, 1.5vw, 1.125rem)' }}>
+                Bem-vindo ao Portifólio de Sistemas do Tribunal de Contas do Estado do Acre.
               </p>
-            </div>
-
-            {/* Footer */}
-            <div className="absolute bottom-4 left-1/2 transform -translate-x-1/2 z-10 text-green-100 text-sm">
-               <span className="font-semibold">Tribunal de Contas do Estado do Acre</span>
             </div>
           </div>
 
           {/* Painel Direito - Formulário de Login */}
           <div className="lg:w-1/3 bg-white flex items-center justify-center p-8 lg:p-12">
             <div className="w-full max-w-sm">
-              <h2 className="text-3xl font-bold text-dark-green-800 mb-8 text-center">
-                LOGIN
+              {/* Logo acima do título LOGIN */}
+              <div className="flex flex-col items-center mb-6">
+                <img 
+                  src="/logo.png" 
+                  alt="Logo" 
+                  className="max-w-xs max-h-24 object-contain mb-3"
+                />
+                <p className="text-dark-green-800 text-center font-semibold" style={{ fontSize: '0.875rem' }}>
+                  Tribunal de Contas do Estado do Acre
+                </p>
+              </div>
+              
+              <h2 className="font-medium text-dark-green-800 mb-8 text-center" style={{ fontSize: '1.25rem' }}>
+                Acesse sua conta
               </h2>
 
               <form onSubmit={handleSubmit} className="space-y-6">
@@ -157,7 +157,7 @@ const Login = () => {
 
                 {/* Mensagem de Erro */}
                 {error && (
-                  <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-sm">
+                  <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg" style={{ fontSize: '0.875rem' }}>
                     {error}
                   </div>
                 )}
@@ -202,7 +202,7 @@ const Login = () => {
                   <div className="absolute inset-0 flex items-center">
                     <div className="w-full border-t border-gray-200"></div>
                   </div>
-                  <div className="relative flex justify-center text-sm">
+                  <div className="relative flex justify-center" style={{ fontSize: '0.875rem' }}>
                     <span className="px-2 bg-white text-gray-500">ou</span>
                   </div>
                 </div>
