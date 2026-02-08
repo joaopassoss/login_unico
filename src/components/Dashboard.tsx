@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { logout } from '../config/keycloak'
 
 interface Sistema {
   id: string
@@ -74,7 +75,7 @@ const Dashboard = () => {
   ])
 
   const handleLogout = () => {
-    navigate('/login')
+    logout()
   }
 
   const handleSistemaClick = (sistema: Sistema) => {
@@ -84,15 +85,15 @@ const Dashboard = () => {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen bg-gray-50 flex flex-col">
       {/* Header */}
       <header className="bg-white shadow-sm border-b border-gray-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
           <div className="flex justify-between items-center">
             <div className="flex items-center space-x-4">
-              <img 
-                src="/logo.png" 
-                alt="Logo" 
+              <img
+                src="/logo.png"
+                alt="Logo"
                 className="h-10 object-contain"
               />
               <div>
@@ -124,9 +125,10 @@ const Dashboard = () => {
           </div>
         </div>
       </header>
+      <div className="w-full h-1.5 bg-dark-green-800 shadow-lg relative z-10"></div>
 
       {/* Conteúdo Principal */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex-grow w-full">
         <div className="mb-6">
           <h2 className="text-dark-green-800 font-semibold mb-2" style={{ fontSize: '1.5rem' }}>
             Sistemas Disponíveis
@@ -137,7 +139,7 @@ const Dashboard = () => {
         </div>
 
         {/* Grid de Cards Adaptativo */}
-        <div 
+        <div
           className="grid gap-6"
           style={{
             gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))'
@@ -150,25 +152,17 @@ const Dashboard = () => {
               className="bg-white rounded-xl shadow-md hover:shadow-xl transition-all duration-300 cursor-pointer transform hover:-translate-y-1 border border-gray-100 overflow-hidden group flex flex-col"
             >
               {/* Barra superior colorida */}
-              <div 
+              <div
                 className="h-2 w-full"
                 style={{ backgroundColor: sistema.cor || '#235b3c' }}
               ></div>
-              
+
               {/* Conteúdo do card */}
               <div className="p-6 flex flex-col flex-grow">
-                {/* Ícone ou círculo colorido */}
-                <div className="mb-4">
-                  <div 
-                    className="w-12 h-12 rounded-lg flex items-center justify-center text-white font-bold"
-                    style={{ backgroundColor: sistema.cor || '#235b3c' }}
-                  >
-                    {sistema.nome.charAt(0)}
-                  </div>
-                </div>
+
 
                 {/* Título */}
-                <h3 
+                <h3
                   className="font-semibold text-dark-green-800 mb-2 group-hover:text-dark-green-700 transition-colors"
                   style={{ fontSize: '1.125rem' }}
                 >
@@ -176,9 +170,9 @@ const Dashboard = () => {
                 </h3>
 
                 {/* Descrição */}
-                <p 
+                <p
                   className="text-gray-600 mb-4 flex-grow"
-                  style={{ 
+                  style={{
                     fontSize: '0.875rem',
                     display: '-webkit-box',
                     WebkitLineClamp: 2,
@@ -194,10 +188,10 @@ const Dashboard = () => {
                   <span className="text-sm font-medium" style={{ fontSize: '0.875rem' }}>
                     Acessar sistema
                   </span>
-                  <svg 
-                    className="w-4 h-4 ml-2 transform group-hover:translate-x-1 transition-transform" 
-                    fill="none" 
-                    stroke="currentColor" 
+                  <svg
+                    className="w-4 h-4 ml-2 transform group-hover:translate-x-1 transition-transform"
+                    fill="none"
+                    stroke="currentColor"
                     viewBox="0 0 24 24"
                   >
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
@@ -217,7 +211,14 @@ const Dashboard = () => {
           </div>
         )}
       </main>
-    </div>
+
+
+      <footer className="w-full bg-dark-green-800 py-4 text-center shadow-inner mt-auto">
+        <p className="text-white font-medium uppercase tracking-wider" style={{ fontSize: '10px' }}>
+          Tribunal de Contas do Estado do Acre
+        </p>
+      </footer>
+    </div >
   )
 }
 

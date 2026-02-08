@@ -1,5 +1,6 @@
 import { useState, FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { loginWithPassword, login } from '../config/keycloak'
 
 const Login = () => {
   const [username, setUsername] = useState('')
@@ -13,15 +14,24 @@ const Login = () => {
     setError(null)
     setLoading(true)
 
-    // Simula um pequeno delay para mostrar o loading
-    setTimeout(() => {
-      setLoading(false)
+    try {
+      // Fazer login direto com username e password usando Direct Access Grants
+      await loginWithPassword(username, password)
+      
+      // Se o login for bem-sucedido, redirecionar para o dashboard
       navigate('/dashboard')
-    }, 500)
+    } catch (err) {
+      // Tratar erros de autenticação
+      const errorMessage = err instanceof Error ? err.message : 'Erro ao fazer login. Verifique suas credenciais.'
+      setError(errorMessage)
+    } finally {
+      setLoading(false)
+    }
   }
 
   const handleKeycloakLogin = () => {
-    navigate('/dashboard')
+    // Login via redirecionamento para a página de login do Keycloak
+    login()
   }
 
   return (
