@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { logout } from '../config/keycloak'
+import { logout, getUserProfile, hasClientAccess, hasClientRole, getToken, redirectToKeycloakSSO } from '../config/keycloak'
 
 interface Sistema {
   id: string
@@ -9,13 +9,19 @@ interface Sistema {
   url: string
   icone?: string
   cor?: string
+  clientId?: string // ID do client no Keycloak que dá acesso a este sistema
+  requiredRole?: string // Role específica necessária (opcional)
+  useKeycloakSSO?: boolean // Se true, redireciona para SSO do Keycloak em vez de passar token
+  keycloakHelperUrl?: string // URL do helper script (padrão: mesma origem do portal)
 }
 
 const Dashboard = () => {
   const navigate = useNavigate()
+  const [userProfile, setUserProfile] = useState<any>(null)
+  const [sistemasDisponiveis, setSistemasDisponiveis] = useState<Sistema[]>([])
 
-  // Lista de sistemas disponíveis - pode ser substituída por uma chamada de API
-  const [sistemas] = useState<Sistema[]>([
+  // Lista completa de sistemas - pode ser substituída por uma chamada de API
+  const [todosSistemas] = useState<Sistema[]>([
     {
       id: '1',
       nome: 'Sistema de Controle',
@@ -74,13 +80,69 @@ const Dashboard = () => {
     }
   ])
 
+  // Carregar perfil do usuário e filtrar sistemas baseado nas permissões
+  useEffect(() => {
+    const profile = getUserProfile()
+    setUserProfile(profile)
+
+    // Filtrar sistemas baseado nos clients que o usuário tem acesso
+    const sistemasFiltrados = todosSistemas.filter((sistema) => {
+      // Se o sistema não tem clientId definido, mostrar para todos (sistemas públicos)
+      if (!sistema.clientId) {
+        return true
+      }
+
+      // Verificar se o usuário tem acesso ao client
+      const hasAccess = hasClientAccess(sistema.clientId)
+
+      // Se houver role específica necessária, verificar também
+      if (hasAccess && sistema.requiredRole) {
+        return hasClientRole(sistema.clientId, sistema.requiredRole)
+      }
+
+      return hasAccess
+    })
+
+    setSistemasDisponiveis(sistemasFiltrados)
+  }, [])
+
   const handleLogout = () => {
     logout()
   }
 
   const handleSistemaClick = (sistema: Sistema) => {
     if (sistema.url && sistema.url !== '#') {
-      window.open(sistema.url, '_blank')
+      const token = getToken()
+
+      // Opção 1: Se o sistema usar SSO do Keycloak diretamente
+      if (sistema.useKeycloakSSO && sistema.clientId) {
+        // Redirecionar para SSO do Keycloak
+        // O sistema externo deve estar configurado no Keycloak para aceitar SSO
+        redirectToKeycloakSSO(sistema.clientId, sistema.url, { kcAction: 'LOGIN' })
+        return
+      }
+
+      // Opção 2: Token já está no sessionStorage (padrão)
+      // O sistema externo pode ler o token do sessionStorage usando:
+      // - O helper script: <script src="/keycloak-helper.js"></script>
+      // - Ou diretamente: sessionStorage.getItem('keycloak_token_{realm}')
+      
+      if (token) {
+        // Garantir que o token está no sessionStorage (já está, mas garantir)
+        // O token já foi salvo no login, mas vamos garantir que está atualizado
+        const { KEYCLOAK_TOKEN_STORAGE_KEY } = require('../config/keycloak')
+        if (typeof window !== 'undefined' && window.sessionStorage) {
+          sessionStorage.setItem(KEYCLOAK_TOKEN_STORAGE_KEY, token)
+        }
+
+        // Abrir sistema - o token já está disponível no sessionStorage
+        // O sistema externo pode ler usando window.getKeycloakToken() ou
+        // window.KeycloakHelper.getToken() se incluir o helper script
+        window.open(sistema.url, '_blank')
+      } else {
+        // Se não houver token, redirecionar para login
+        navigate('/login')
+      }
     }
   }
 
@@ -108,10 +170,10 @@ const Dashboard = () => {
             <div className="flex items-center space-x-6">
               <div className="text-left">
                 <p className="text-dark-green-800 font-medium" style={{ fontSize: '0.875rem' }}>
-                  João Pedro
+                  {userProfile?.name || userProfile?.username || 'Usuário'}
                 </p>
                 <p className="text-gray-600" style={{ fontSize: '0.75rem' }}>
-                  Analista de Tecnologia da Informação
+                  {userProfile?.email || 'Usuário autenticado'}
                 </p>
               </div>
               <button
@@ -145,7 +207,7 @@ const Dashboard = () => {
             gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))'
           }}
         >
-          {sistemas.map((sistema) => (
+          {sistemasDisponiveis.map((sistema) => (
             <div
               key={sistema.id}
               onClick={() => handleSistemaClick(sistema)}
@@ -203,7 +265,7 @@ const Dashboard = () => {
         </div>
 
         {/* Mensagem quando não há sistemas */}
-        {sistemas.length === 0 && (
+        {sistemasDisponiveis.length === 0 && (
           <div className="bg-white rounded-xl shadow-md p-12 text-center">
             <p className="text-gray-600" style={{ fontSize: '1rem' }}>
               Nenhum sistema disponível no momento.

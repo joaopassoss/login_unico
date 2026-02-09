@@ -7,6 +7,12 @@ const keycloakConfig = {
   clientId: import.meta.env.VITE_KEYCLOAK_CLIENT_ID || 'login-auth',
 };
 
+// Chave padronizada para armazenar token no sessionStorage
+// Os sistemas externos podem ler esta chave para obter o token
+export const KEYCLOAK_TOKEN_STORAGE_KEY = `keycloak_token_${keycloakConfig.realm}`;
+export const KEYCLOAK_REALM_STORAGE_KEY = `keycloak_realm_${keycloakConfig.realm}`;
+export const KEYCLOAK_URL_STORAGE_KEY = `keycloak_url_${keycloakConfig.realm}`;
+
 // Inicializar Keycloak
 const keycloak = new Keycloak(keycloakConfig);
 
@@ -39,6 +45,41 @@ export const login = () => {
   keycloak.login({
     redirectUri: window.location.origin,
   });
+};
+
+// Função para redirecionar para SSO do Keycloak (para sistemas externos)
+// Esta função permite que sistemas externos usem o SSO do Keycloak sem precisar
+// implementar autenticação própria
+export const redirectToKeycloakSSO = (
+  clientId: string,
+  redirectUri: string,
+  options?: {
+    kcAction?: 'LOGIN' | 'AUTH';
+    prompt?: 'none' | 'login' | 'consent';
+  }
+) => {
+  const url = keycloakConfig.url;
+  const realm = keycloakConfig.realm;
+  
+  // Construir URL de autorização do Keycloak
+  const authUrl = new URL(`${url}/realms/${realm}/protocol/openid-connect/auth`);
+  authUrl.searchParams.set('client_id', clientId);
+  authUrl.searchParams.set('redirect_uri', redirectUri);
+  authUrl.searchParams.set('response_type', 'code');
+  authUrl.searchParams.set('scope', 'openid');
+  
+  if (options?.kcAction) {
+    authUrl.searchParams.set('kc_action', options.kcAction);
+  }
+  
+  if (options?.prompt) {
+    authUrl.searchParams.set('prompt', options.prompt);
+  } else {
+    // Se não especificado, usar 'none' para SSO silencioso
+    authUrl.searchParams.set('prompt', 'none');
+  }
+
+  window.location.href = authUrl.toString();
 };
 
 // Função para fazer logout
@@ -96,6 +137,14 @@ export const logout = () => {
       (keycloak as any).refreshTokenParsed = undefined;
       (keycloak as any).idTokenParsed = undefined;
       (keycloak as any).authenticated = false;
+    }
+
+    // Limpar tokens do sessionStorage
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      sessionStorage.removeItem(KEYCLOAK_TOKEN_STORAGE_KEY);
+      sessionStorage.removeItem(`${KEYCLOAK_TOKEN_STORAGE_KEY}_refresh`);
+      sessionStorage.removeItem(KEYCLOAK_REALM_STORAGE_KEY);
+      sessionStorage.removeItem(KEYCLOAK_URL_STORAGE_KEY);
     }
 
     // Redirecionar para login
@@ -185,6 +234,19 @@ export const loginWithPassword = async (
       (keycloak as any).onAuthSuccess();
     }
 
+    // Armazenar token no sessionStorage para sistemas externos acessarem
+    // Isso permite que sistemas externos leiam o token sem precisar de mudanças complexas
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      sessionStorage.setItem(KEYCLOAK_TOKEN_STORAGE_KEY, data.access_token);
+      sessionStorage.setItem(KEYCLOAK_REALM_STORAGE_KEY, realm);
+      sessionStorage.setItem(KEYCLOAK_URL_STORAGE_KEY, url);
+      
+      // Também armazenar refresh token para renovação automática
+      if (data.refresh_token) {
+        sessionStorage.setItem(`${KEYCLOAK_TOKEN_STORAGE_KEY}_refresh`, data.refresh_token);
+      }
+    }
+
     console.log('Login realizado com sucesso');
     return true;
   } catch (error) {
@@ -201,12 +263,105 @@ export const isAuthenticated = (): boolean => {
 
 // Obter token
 export const getToken = (): string | undefined => {
-  return keycloak.token;
+  const token = keycloak.token;
+  
+  // Se não houver token no keycloak, tentar obter do sessionStorage
+  if (!token && typeof window !== 'undefined' && window.sessionStorage) {
+    const storedToken = sessionStorage.getItem(KEYCLOAK_TOKEN_STORAGE_KEY);
+    if (storedToken) {
+      // Atualizar o token no keycloak também
+      (keycloak as any).token = storedToken;
+      return storedToken;
+    }
+  }
+  
+  return token;
+};
+
+// Sincronizar token com sessionStorage (chamado após atualização de token)
+export const syncTokenToStorage = () => {
+  const token = keycloak.token;
+  if (token && typeof window !== 'undefined' && window.sessionStorage) {
+    sessionStorage.setItem(KEYCLOAK_TOKEN_STORAGE_KEY, token);
+  }
 };
 
 // Obter informações do usuário
 export const getUserInfo = () => {
   return keycloak.tokenParsed;
+};
+
+// Obter roles do usuário (realm roles)
+export const getUserRoles = (): string[] => {
+  const tokenParsed = keycloak.tokenParsed;
+  if (!tokenParsed) return [];
+  
+  // Roles do realm
+  const realmAccess = (tokenParsed as any).realm_access;
+  const realmRoles = realmAccess?.roles || [];
+  
+  return realmRoles;
+};
+
+// Obter clients e suas roles que o usuário tem acesso
+export const getUserClientRoles = (): Record<string, string[]> => {
+  const tokenParsed = keycloak.tokenParsed;
+  if (!tokenParsed) return {};
+  
+  // Client roles (roles específicos de cada client)
+  const resourceAccess = (tokenParsed as any).resource_access || {};
+  const clientRoles: Record<string, string[]> = {};
+  
+  // Para cada client que o usuário tem acesso
+  Object.keys(resourceAccess).forEach((clientId) => {
+    const roles = resourceAccess[clientId]?.roles || [];
+    if (roles.length > 0) {
+      clientRoles[clientId] = roles;
+    }
+  });
+  
+  return clientRoles;
+};
+
+// Verificar se o usuário tem acesso a um client específico
+export const hasClientAccess = (clientId: string): boolean => {
+  const clientRoles = getUserClientRoles();
+  return clientId in clientRoles && clientRoles[clientId].length > 0;
+};
+
+// Verificar se o usuário tem uma role específica em um client
+export const hasClientRole = (clientId: string, role: string): boolean => {
+  const clientRoles = getUserClientRoles();
+  return clientRoles[clientId]?.includes(role) || false;
+};
+
+// Verificar se o usuário tem uma role no realm
+export const hasRealmRole = (role: string): boolean => {
+  const realmRoles = getUserRoles();
+  return realmRoles.includes(role);
+};
+
+// Obter todos os clients que o usuário tem acesso
+export const getAccessibleClients = (): string[] => {
+  const clientRoles = getUserClientRoles();
+  return Object.keys(clientRoles);
+};
+
+// Obter informações completas do usuário (nome, email, etc)
+export const getUserProfile = () => {
+  const tokenParsed = keycloak.tokenParsed;
+  if (!tokenParsed) return null;
+  
+  return {
+    username: (tokenParsed as any).preferred_username || (tokenParsed as any).username,
+    email: (tokenParsed as any).email,
+    name: (tokenParsed as any).name,
+    givenName: (tokenParsed as any).given_name,
+    familyName: (tokenParsed as any).family_name,
+    roles: getUserRoles(),
+    clientRoles: getUserClientRoles(),
+    accessibleClients: getAccessibleClients(),
+  };
 };
 
 // Atualizar token
@@ -217,6 +372,8 @@ export const updateToken = (): Promise<boolean> => {
       .then((refreshed) => {
         if (refreshed) {
           console.log('Token atualizado');
+          // Sincronizar token atualizado com sessionStorage
+          syncTokenToStorage();
         }
         resolve(refreshed);
       })
