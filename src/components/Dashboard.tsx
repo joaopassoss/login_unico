@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import keycloak, { logout, getUserProfile, getToken, KEYCLOAK_TOKEN_STORAGE_KEY } from '../config/keycloak'
-import { formatClientIdToTitle, generateSystemUrl, isDefaultKeycloakClient } from '../utils/stringUtils'
+import { formatClientIdToTitle, isDefaultKeycloakClient } from '../utils/stringUtils'
+import { getClientRedirectUrl, getMultipleClientUrls } from '../utils/keycloakClient'
 
 interface Sistema {
   id: string
@@ -28,6 +29,7 @@ const Dashboard = () => {
   /**
    * Carrega os sistemas dinamicamente do resource_access do token
    * Ignora clients padrão do Keycloak (account, broker, admin-cli, etc)
+   * Busca URLs dos sistemas diretamente do Keycloak
    */
   useEffect(() => {
     const profile = getUserProfile()
@@ -43,11 +45,8 @@ const Dashboard = () => {
 
     const resourceAccess = (tokenParsed as any).resource_access || {}
     
-    // Criar lista de sistemas baseada nos clients disponíveis
-    const sistemas: Sistema[] = []
-    let corIndex = 0
-
-    // Iterar sobre todos os clients no resource_access
+    // Coletar client IDs válidos
+    const clientIds: string[] = []
     Object.keys(resourceAccess).forEach((clientId) => {
       // Ignorar clients padrão do Keycloak
       if (isDefaultKeycloakClient(clientId)) {
@@ -56,27 +55,51 @@ const Dashboard = () => {
 
       // Verificar se o usuário tem pelo menos uma role neste client
       const clientRoles = resourceAccess[clientId]?.roles || []
-      if (clientRoles.length === 0) {
-        return
+      if (clientRoles.length > 0) {
+        clientIds.push(clientId)
       }
-
-      // Criar sistema dinamicamente
-      const sistema: Sistema = {
-        id: clientId,
-        nome: formatClientIdToTitle(clientId),
-        url: generateSystemUrl(clientId),
-        cor: coresPadrao[corIndex % coresPadrao.length],
-        clientId: clientId,
-      }
-
-      sistemas.push(sistema)
-      corIndex++
     })
 
-    // Ordenar sistemas por nome
-    sistemas.sort((a, b) => a.nome.localeCompare(b.nome))
+    // Buscar URLs de todos os clients em paralelo
+    getMultipleClientUrls(clientIds)
+      .then((urlMap) => {
+        // Criar lista de sistemas com URLs do Keycloak
+        const sistemas: Sistema[] = []
+        let corIndex = 0
 
-    setSistemasDisponiveis(sistemas)
+        clientIds.forEach((clientId) => {
+          const url = urlMap.get(clientId) || `https://${clientId}.tce.ac.gov.br`
+          
+          const sistema: Sistema = {
+            id: clientId,
+            nome: formatClientIdToTitle(clientId),
+            url: url,
+            cor: coresPadrao[corIndex % coresPadrao.length],
+            clientId: clientId,
+          }
+
+          sistemas.push(sistema)
+          corIndex++
+        })
+
+        // Ordenar sistemas por nome
+        sistemas.sort((a, b) => a.nome.localeCompare(b.nome))
+
+        setSistemasDisponiveis(sistemas)
+      })
+      .catch((error) => {
+        console.error('Erro ao buscar URLs dos sistemas:', error)
+        // Em caso de erro, criar sistemas com URLs geradas como fallback
+        const sistemas: Sistema[] = clientIds.map((clientId, index) => ({
+          id: clientId,
+          nome: formatClientIdToTitle(clientId),
+          url: `https://${clientId}.tce.ac.gov.br`,
+          cor: coresPadrao[index % coresPadrao.length],
+          clientId: clientId,
+        }))
+        sistemas.sort((a, b) => a.nome.localeCompare(b.nome))
+        setSistemasDisponiveis(sistemas)
+      })
   }, [])
 
   const handleLogout = () => {

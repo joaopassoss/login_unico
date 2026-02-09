@@ -111,6 +111,14 @@ Para que os sistemas apareçam no Dashboard, configure os seguintes Mappers em c
    - Included Client Audience: [ID do client]
    - Add to access token: `ON`
 
+3. **URL Mapper** (Opcional, mas recomendado):
+   - Name: `client-url`
+   - Token Claim Name: `resource_access.${clientId}.url`
+   - Claim value: URL do sistema (ex: `https://sistema-sicap.tce.ac.gov.br`)
+   - Add to access token: `ON`
+   
+   Veja **[GUIA_CONFIGURACAO_URL_CLIENT.md](./GUIA_CONFIGURACAO_URL_CLIENT.md)** para detalhes.
+
 ## 🎯 Funcionalidades
 
 ### Autenticação
@@ -127,7 +135,7 @@ Para que os sistemas apareçam no Dashboard, configure os seguintes Mappers em c
 - **Geração Automática**: Cria cards dinamicamente para cada client do Keycloak
 - **Filtragem Inteligente**: Ignora clients padrão (account, broker, admin-cli, etc)
 - **Nomenclatura Automática**: Converte client IDs em títulos amigáveis (ex: `sistema-sicap` → `SICAP`)
-- **URLs Dinâmicas**: Gera URLs no formato `https://[client-id].tce.ac.gov.br`
+- **URLs do Keycloak**: Busca URLs diretamente do Keycloak (token ou API Admin), com fallback para `https://[client-id].tce.ac.gov.br`
 
 ### Interceptor HTTP (Axios)
 - **Bearer Token Automático**: Anexa token em todas as requisições
@@ -173,6 +181,7 @@ O layout se adapta automaticamente:
 ## 📚 Documentação Adicional
 
 - **[GUIA_VALIDACAO_SSO_SISTEMAS.md](./GUIA_VALIDACAO_SSO_SISTEMAS.md)**: Guia completo para sistemas destino validarem SSO
+- **[GUIA_CONFIGURACAO_URL_CLIENT.md](./GUIA_CONFIGURACAO_URL_CLIENT.md)**: Como configurar URLs dos sistemas no Keycloak
 - **[EXEMPLO_USO_AXIOS.md](./EXEMPLO_USO_AXIOS.md)**: Exemplos de uso do interceptor Axios
 - **[GUIA_INTEGRACAO_SISTEMAS.md](./GUIA_INTEGRACAO_SISTEMAS.md)**: Guia de integração geral
 
