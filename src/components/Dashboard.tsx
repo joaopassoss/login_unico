@@ -1,18 +1,14 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { logout, getUserProfile, hasClientAccess, hasClientRole, getToken, redirectToKeycloakSSO } from '../config/keycloak'
+import keycloak, { logout, getUserProfile, getToken, KEYCLOAK_TOKEN_STORAGE_KEY } from '../config/keycloak'
+import { formatClientIdToTitle, generateSystemUrl, isDefaultKeycloakClient } from '../utils/stringUtils'
 
 interface Sistema {
   id: string
   nome: string
-  descricao: string
   url: string
-  icone?: string
-  cor?: string
-  clientId?: string // ID do client no Keycloak que dá acesso a este sistema
-  requiredRole?: string // Role específica necessária (opcional)
-  useKeycloakSSO?: boolean // Se true, redireciona para SSO do Keycloak em vez de passar token
-  keycloakHelperUrl?: string // URL do helper script (padrão: mesma origem do portal)
+  cor: string
+  clientId: string
 }
 
 const Dashboard = () => {
@@ -20,124 +16,103 @@ const Dashboard = () => {
   const [userProfile, setUserProfile] = useState<any>(null)
   const [sistemasDisponiveis, setSistemasDisponiveis] = useState<Sistema[]>([])
 
-  // Lista completa de sistemas - pode ser substituída por uma chamada de API
-  const [todosSistemas] = useState<Sistema[]>([
-    {
-      id: '1',
-      nome: 'Sistema de Controle',
-      descricao: 'Gestão e controle de processos administrativos',
-      url: '#',
-      cor: '#235b3c'
-    },
-    {
-      id: '2',
-      nome: 'Portal de Transparência',
-      descricao: 'Acesso público às informações e dados',
-      url: '#',
-      cor: '#1f4a33'
-    },
-    {
-      id: '3',
-      nome: 'Sistema de Licitações',
-      descricao: 'Gestão de processos licitatórios',
-      url: '#',
-      cor: '#1a3d2b'
-    },
-    {
-      id: '4',
-      nome: 'Gestão de Pessoal',
-      descricao: 'Administração de recursos humanos',
-      url: '#',
-      cor: '#235b3c'
-    },
-    {
-      id: '5',
-      nome: 'Controle Orçamentário',
-      descricao: 'Acompanhamento e controle orçamentário',
-      url: '#',
-      cor: '#1f4a33'
-    },
-    {
-      id: '6',
-      nome: 'Sistema de Protocolo',
-      descricao: 'Gestão de protocolos e documentos',
-      url: '#',
-      cor: '#1a3d2b'
-    },
-    {
-      id: '7',
-      nome: 'Relatórios Gerenciais',
-      descricao: 'Geração de relatórios e indicadores',
-      url: '#',
-      cor: '#235b3c'
-    },
-    {
-      id: '8',
-      nome: 'Auditoria Interna',
-      descricao: 'Sistema de auditoria e fiscalização',
-      url: '#',
-      cor: '#1f4a33'
-    }
-  ])
+  // Cores padrão para os cards (rotaciona entre as cores disponíveis)
+  const coresPadrao = [
+    '#235b3c',
+    '#1f4a33',
+    '#1a3d2b',
+    '#2d6b4a',
+    '#256342',
+  ]
 
-  // Carregar perfil do usuário e filtrar sistemas baseado nas permissões
+  /**
+   * Carrega os sistemas dinamicamente do resource_access do token
+   * Ignora clients padrão do Keycloak (account, broker, admin-cli, etc)
+   */
   useEffect(() => {
     const profile = getUserProfile()
     setUserProfile(profile)
 
-    // Filtrar sistemas baseado nos clients que o usuário tem acesso
-    const sistemasFiltrados = todosSistemas.filter((sistema) => {
-      // Se o sistema não tem clientId definido, mostrar para todos (sistemas públicos)
-      if (!sistema.clientId) {
-        return true
+    // Obter resource_access do token
+    const tokenParsed = keycloak.tokenParsed
+    if (!tokenParsed) {
+      console.warn('Token não disponível')
+      setSistemasDisponiveis([])
+      return
+    }
+
+    const resourceAccess = (tokenParsed as any).resource_access || {}
+    
+    // Criar lista de sistemas baseada nos clients disponíveis
+    const sistemas: Sistema[] = []
+    let corIndex = 0
+
+    // Iterar sobre todos os clients no resource_access
+    Object.keys(resourceAccess).forEach((clientId) => {
+      // Ignorar clients padrão do Keycloak
+      if (isDefaultKeycloakClient(clientId)) {
+        return
       }
 
-      // Verificar se o usuário tem acesso ao client
-      const hasAccess = hasClientAccess(sistema.clientId)
-
-      // Se houver role específica necessária, verificar também
-      if (hasAccess && sistema.requiredRole) {
-        return hasClientRole(sistema.clientId, sistema.requiredRole)
+      // Verificar se o usuário tem pelo menos uma role neste client
+      const clientRoles = resourceAccess[clientId]?.roles || []
+      if (clientRoles.length === 0) {
+        return
       }
 
-      return hasAccess
+      // Criar sistema dinamicamente
+      const sistema: Sistema = {
+        id: clientId,
+        nome: formatClientIdToTitle(clientId),
+        url: generateSystemUrl(clientId),
+        cor: coresPadrao[corIndex % coresPadrao.length],
+        clientId: clientId,
+      }
+
+      sistemas.push(sistema)
+      corIndex++
     })
 
-    setSistemasDisponiveis(sistemasFiltrados)
+    // Ordenar sistemas por nome
+    sistemas.sort((a, b) => a.nome.localeCompare(b.nome))
+
+    setSistemasDisponiveis(sistemas)
   }, [])
 
   const handleLogout = () => {
     logout()
   }
 
+  /**
+   * Manipula o clique em um card de sistema
+   * 
+   * O token já está disponível no sessionStorage (sincronizado automaticamente).
+   * O sistema destino deve validar o cookie de sessão do Keycloak para SSO automático.
+   * 
+   * Como funciona o SSO:
+   * 1. O token está no sessionStorage com a chave: keycloak_token_{realm}
+   * 2. O sistema destino pode ler o token do sessionStorage
+   * 3. O sistema destino deve validar o token com o Keycloak
+   * 4. Se o token for válido, o sistema deve criar uma sessão local
+   * 5. Se o token não existir ou for inválido, o sistema deve redirecionar para o Keycloak
+   * 
+   * Alternativamente, o sistema destino pode usar o cookie de sessão do Keycloak
+   * diretamente (se estiver no mesmo domínio ou configurado para compartilhar cookies).
+   */
   const handleSistemaClick = (sistema: Sistema) => {
     if (sistema.url && sistema.url !== '#') {
       const token = getToken()
 
-      // Opção 1: Se o sistema usar SSO do Keycloak diretamente
-      if (sistema.useKeycloakSSO && sistema.clientId) {
-        // Redirecionar para SSO do Keycloak
-        // O sistema externo deve estar configurado no Keycloak para aceitar SSO
-        redirectToKeycloakSSO(sistema.clientId, sistema.url, { kcAction: 'LOGIN' })
-        return
-      }
-
-      // Opção 2: Token já está no sessionStorage (padrão)
-      // O sistema externo pode ler o token do sessionStorage usando:
-      // - O helper script: <script src="/keycloak-helper.js"></script>
-      // - Ou diretamente: sessionStorage.getItem('keycloak_token_{realm}')
-      
       if (token) {
-        // Garantir que o token está no sessionStorage (já está, mas garantir)
-        // O token já foi salvo no login, mas vamos garantir que está atualizado
-        const { KEYCLOAK_TOKEN_STORAGE_KEY } = require('../config/keycloak')
+        // Garantir que o token está no sessionStorage (já está sincronizado, mas garantir)
+        // O token já foi salvo no login e é atualizado automaticamente pelo interceptor
         if (typeof window !== 'undefined' && window.sessionStorage) {
           sessionStorage.setItem(KEYCLOAK_TOKEN_STORAGE_KEY, token)
         }
 
-        // Abrir sistema - o token já está disponível no sessionStorage
-        // O sistema externo pode ler usando window.getKeycloakToken() ou
-        // window.KeycloakHelper.getToken() se incluir o helper script
+        // Abrir sistema em nova aba
+        // O sistema destino deve ler o token do sessionStorage e validar com o Keycloak
+        // Veja GUIA_INTEGRACAO_SISTEMAS.md para detalhes de implementação
         window.open(sistema.url, '_blank')
       } else {
         // Se não houver token, redirecionar para login
@@ -221,8 +196,6 @@ const Dashboard = () => {
 
               {/* Conteúdo do card */}
               <div className="p-6 flex flex-col flex-grow">
-
-
                 {/* Título */}
                 <h3
                   className="font-semibold text-dark-green-800 mb-2 group-hover:text-dark-green-700 transition-colors"
@@ -231,19 +204,7 @@ const Dashboard = () => {
                   {sistema.nome}
                 </h3>
 
-                {/* Descrição */}
-                <p
-                  className="text-gray-600 mb-4 flex-grow"
-                  style={{
-                    fontSize: '0.875rem',
-                    display: '-webkit-box',
-                    WebkitLineClamp: 2,
-                    WebkitBoxOrient: 'vertical',
-                    overflow: 'hidden'
-                  }}
-                >
-                  {sistema.descricao}
-                </p>
+                {/* Descrição - removida pois não temos descrição dinâmica */}
 
                 {/* Link/Ação - Fixado na parte inferior */}
                 <div className="flex items-center text-dark-green-700 group-hover:text-dark-green-800 transition-colors mt-auto">

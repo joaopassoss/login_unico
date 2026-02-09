@@ -9,6 +9,7 @@ Aplicação React moderna de login único (SSO) integrada com Keycloak, com desi
 - **Tailwind CSS** - Estilização utilitária
 - **Keycloak JS** - Integração com Keycloak
 - **React Router** - Navegação
+- **Axios** - Cliente HTTP com interceptors automáticos
 
 ## 📋 Pré-requisitos
 
@@ -53,36 +54,89 @@ login_unico/
 ├── src/
 │   ├── components/
 │   │   ├── Login.tsx          # Componente principal de login
-│   │   └── Dashboard.tsx      # Página protegida após login
+│   │   ├── Dashboard.tsx      # Dashboard dinâmico com sistemas
+│   │   └── ProtectedRoute.tsx # Componente de proteção de rotas
 │   ├── config/
 │   │   └── keycloak.ts        # Configuração e funções do Keycloak
+│   ├── utils/
+│   │   ├── axios.ts           # Interceptor Axios com autenticação automática
+│   │   ├── api.ts             # Funções helper para requisições HTTP
+│   │   └── stringUtils.ts     # Utilitários para formatação de strings
 │   ├── App.tsx                # Componente raiz com rotas
 │   ├── main.tsx               # Ponto de entrada
 │   └── index.css              # Estilos globais e Tailwind
 ├── public/
-│   └── silent-check-sso.html  # Página para verificação silenciosa de SSO
+│   ├── silent-check-sso.html  # Página para verificação silenciosa de SSO
+│   └── keycloak-helper.js     # Helper script para sistemas externos
+├── GUIA_VALIDACAO_SSO_SISTEMAS.md  # Guia para sistemas destino validarem SSO
+├── EXEMPLO_USO_AXIOS.md       # Exemplos de uso do interceptor Axios
 └── package.json
 ```
 
 ## 🔐 Configuração do Keycloak
 
+### Realm `tceac`
 1. Acesse o console administrativo do Keycloak
-2. Crie um novo Realm (ou use um existente)
-3. Crie um novo Client:
-   - Client ID: o mesmo configurado no `.env`
+2. Configure o Realm `tceac`:
+   - **SSO Session Idle**: 1800 segundos (30 minutos de inatividade)
+   - **SSO Session Max**: Configurar conforme necessidade
+
+### Client Principal (Portal)
+1. Crie um Client para o portal:
+   - Client ID: o mesmo configurado no `.env` (ex: `login-auth`)
    - Client Protocol: `openid-connect`
-   - Access Type: `public` ou `confidential`
-   - Valid Redirect URIs: `http://localhost:3000/*`
-   - Web Origins: `http://localhost:3000`
+   - Access Type: `public`
+   - Valid Redirect URIs: `http://localhost:3000/*` (ou URL de produção)
+   - Web Origins: `http://localhost:3000` (ou URL de produção)
+
+### Clients dos Sistemas
+Para cada sistema que aparecerá no Dashboard:
+1. Crie um Client no Realm `tceac`
+2. Configure Mappers:
+   - **User Client Role**: Para incluir roles do client no token
+   - **Audience**: Para incluir o client ID no token
+3. O sistema aparecerá automaticamente no Dashboard se o usuário tiver acesso
+
+### Configuração de Mappers
+Para que os sistemas apareçam no Dashboard, configure os seguintes Mappers em cada Client:
+
+1. **User Client Role Mapper**:
+   - Name: `client-roles`
+   - Client ID: [ID do client]
+   - Token Claim Name: `resource_access.${clientId}.roles`
+   - Add to access token: `ON`
+
+2. **Audience Mapper**:
+   - Name: `audience`
+   - Included Client Audience: [ID do client]
+   - Add to access token: `ON`
 
 ## 🎯 Funcionalidades
 
+### Autenticação
 - Login com username/password
 - Login via Keycloak SSO (redirecionamento)
+- SSO silencioso entre abas (`check-sso` com `silentCheckSsoRedirectUri`)
 - Logout
 - Verificação automática de autenticação
 - Atualização automática de tokens
-- Proteção de rotas
+- Controle de inatividade (1800s) com logout automático
+
+### Dashboard Dinâmico
+- **Server-Driven**: Lê sistemas diretamente de `keycloak.tokenParsed.resource_access`
+- **Geração Automática**: Cria cards dinamicamente para cada client do Keycloak
+- **Filtragem Inteligente**: Ignora clients padrão (account, broker, admin-cli, etc)
+- **Nomenclatura Automática**: Converte client IDs em títulos amigáveis (ex: `sistema-sicap` → `SICAP`)
+- **URLs Dinâmicas**: Gera URLs no formato `https://[client-id].tce.ac.gov.br`
+
+### Interceptor HTTP (Axios)
+- **Bearer Token Automático**: Anexa token em todas as requisições
+- **Renovação Automática**: Renova token se estiver perto de expirar (30s)
+- **Controle de Inatividade**: Logout automático se refresh token falhar (1800s)
+- **Retry Automático**: Tenta renovar token em caso de 401
+
+### Proteção de Rotas
+- Rotas protegidas com verificação de autenticação
 - Dashboard com informações do usuário
 
 ## 📝 Scripts Disponíveis
@@ -109,9 +163,29 @@ O layout se adapta automaticamente:
 ## 🔒 Segurança
 
 - Tokens gerenciados pelo Keycloak
-- Atualização automática de tokens expirados
+- Atualização automática de tokens expirados (30s antes de expirar)
+- Controle de inatividade (1800s) com logout automático
 - Verificação de autenticação em rotas protegidas
-- HTTPS recomendado em produção
+- Interceptor HTTP com renovação automática de tokens
+- HTTPS obrigatório em produção
+- Tokens armazenados em sessionStorage (não persistem após fechar navegador)
+
+## 📚 Documentação Adicional
+
+- **[GUIA_VALIDACAO_SSO_SISTEMAS.md](./GUIA_VALIDACAO_SSO_SISTEMAS.md)**: Guia completo para sistemas destino validarem SSO
+- **[EXEMPLO_USO_AXIOS.md](./EXEMPLO_USO_AXIOS.md)**: Exemplos de uso do interceptor Axios
+- **[GUIA_INTEGRACAO_SISTEMAS.md](./GUIA_INTEGRACAO_SISTEMAS.md)**: Guia de integração geral
+
+## 🔄 Como Funciona o SSO
+
+1. **Login no Portal**: Usuário faz login no portal
+2. **Token no sessionStorage**: Token é armazenado em `keycloak_token_{realm}`
+3. **Dashboard Dinâmico**: Sistema lê `resource_access` do token e cria cards automaticamente
+4. **Clique no Card**: Sistema destino é aberto em nova aba
+5. **Validação no Sistema Destino**: Sistema destino lê token do sessionStorage e valida com Keycloak
+6. **SSO Automático**: Se token válido, usuário é autenticado automaticamente
+
+Veja `GUIA_VALIDACAO_SSO_SISTEMAS.md` para detalhes de implementação nos sistemas destino.
 
 ## 📄 Licença
 

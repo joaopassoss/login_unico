@@ -365,10 +365,12 @@ export const getUserProfile = () => {
 };
 
 // Atualizar token
-export const updateToken = (): Promise<boolean> => {
+// Se o refresh token falhar (ex: inatividade > 1800s configurado no Realm),
+// o erro será propagado para que o interceptor faça logout automático
+export const updateToken = (minValidity: number = 30): Promise<boolean> => {
   return new Promise((resolve, reject) => {
     keycloak
-      .updateToken(30)
+      .updateToken(minValidity)
       .then((refreshed) => {
         if (refreshed) {
           console.log('Token atualizado');
@@ -379,6 +381,11 @@ export const updateToken = (): Promise<boolean> => {
       })
       .catch((error) => {
         console.error('Erro ao atualizar token:', error);
+        
+        // Se o erro for relacionado a refresh token expirado (inatividade > 1800s),
+        // o erro será propagado para que o interceptor faça logout automático
+        // Não fazemos logout aqui para manter a função pura e permitir tratamento
+        // personalizado nos interceptores
         reject(error);
       });
   });
