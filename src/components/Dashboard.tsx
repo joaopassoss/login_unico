@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import keycloak, { logout, getUserProfile, getToken, KEYCLOAK_TOKEN_STORAGE_KEY } from '../config/keycloak'
 import { formatClientIdToTitle, isDefaultKeycloakClient } from '../utils/stringUtils'
-import { getClientRedirectUrl, getMultipleClientUrls } from '../utils/keycloakClient'
+import { getClientRedirectUrl } from '../utils/keycloakClient'
 
 interface Sistema {
   id: string
@@ -15,7 +15,7 @@ interface Sistema {
 const Dashboard = () => {
   const navigate = useNavigate()
   const [userProfile, setUserProfile] = useState<any>(null)
-  const [sistemasDisponiveis, setSistemasDisponiveis] = useState<Sistema[]>([])
+  const [clientUrls, setClientUrls] = useState<Map<string, string>>(new Map())
 
   // Cores padrão para os cards (rotaciona entre as cores disponíveis)
   const coresPadrao = [
@@ -27,28 +27,88 @@ const Dashboard = () => {
   ]
 
   /**
-   * Carrega os sistemas dinamicamente do resource_access do token
-   * Ignora clients padrão do Keycloak (account, broker, admin-cli, etc)
-   * Busca URLs dos sistemas diretamente do Keycloak
+   * Carrega o perfil do usuário e URLs dos sistemas
    */
   useEffect(() => {
     const profile = getUserProfile()
     setUserProfile(profile)
 
-    // Obter resource_access do token
+    // Buscar URLs dos sistemas do Keycloak
     const tokenParsed = keycloak.tokenParsed
     if (!tokenParsed) {
-      console.warn('Token não disponível')
-      setSistemasDisponiveis([])
       return
     }
 
     const resourceAccess = (tokenParsed as any).resource_access || {}
+    const clientIds: string[] = []
     
-    // Coletar client IDs válidos
+    Object.keys(resourceAccess).forEach((clientId) => {
+      if (isDefaultKeycloakClient(clientId)) {
+        return
+      }
+      const clientRoles = resourceAccess[clientId]?.roles || []
+      if (clientRoles.length > 0) {
+        clientIds.push(clientId)
+      }
+    })
+
+    // Buscar URLs de todos os clients em paralelo
+    const urlPromises = clientIds.map(async (clientId) => {
+      try {
+        // Primeiro tentar obter do token
+        const resourceAccess = (tokenParsed as any).resource_access || {}
+        const clientAccess = resourceAccess[clientId]
+        if (clientAccess?.url) {
+          return { clientId, url: clientAccess.url }
+        }
+
+        // Se não encontrar no token, buscar do Keycloak
+        const url = await getClientRedirectUrl(clientId)
+        return { clientId, url }
+      } catch (error) {
+        console.warn(`Erro ao buscar URL do client ${clientId}:`, error)
+        // Fallback: gerar URL baseada no client ID
+        return { clientId, url: `https://${clientId}.tce.ac.gov.br` }
+      }
+    })
+
+    Promise.all(urlPromises).then((results) => {
+      const urlMap = new Map<string, string>()
+      results.forEach(({ clientId, url }) => {
+        urlMap.set(clientId, url)
+      })
+      setClientUrls(urlMap)
+    })
+  }, [])
+
+  const handleLogout = () => {
+    logout()
+  }
+
+  /**
+   * Renderiza os cards dinamicamente baseado no resource_access do token
+   * Faz parse de keycloak.tokenParsed.resource_access, ignora clients account e broker,
+   * e gera os cards usando o client_id como base para o nome
+   */
+  const renderCards = () => {
+    // Obter resource_access do token
+    const tokenParsed = keycloak.tokenParsed
+    if (!tokenParsed) {
+      return [
+        <div key="no-token" className="bg-white rounded-xl shadow-md p-12 text-center">
+          <p className="text-gray-600" style={{ fontSize: '1rem' }}>
+            Token não disponível.
+          </p>
+        </div>
+      ]
+    }
+
+    const resourceAccess = (tokenParsed as any).resource_access || {}
+    
+    // Coletar client IDs válidos (ignorando account e broker)
     const clientIds: string[] = []
     Object.keys(resourceAccess).forEach((clientId) => {
-      // Ignorar clients padrão do Keycloak
+      // Ignorar clients padrão do Keycloak (account, broker, etc)
       if (isDefaultKeycloakClient(clientId)) {
         return
       }
@@ -60,50 +120,77 @@ const Dashboard = () => {
       }
     })
 
-    // Buscar URLs de todos os clients em paralelo
-    getMultipleClientUrls(clientIds)
-      .then((urlMap) => {
-        // Criar lista de sistemas com URLs do Keycloak
-        const sistemas: Sistema[] = []
-        let corIndex = 0
+    // Se não houver sistemas disponíveis
+    if (clientIds.length === 0) {
+      return [
+        <div key="no-systems" className="bg-white rounded-xl shadow-md p-12 text-center">
+          <p className="text-gray-600" style={{ fontSize: '1rem' }}>
+            Nenhum sistema disponível no momento.
+          </p>
+        </div>
+      ]
+    }
 
-        clientIds.forEach((clientId) => {
-          const url = urlMap.get(clientId) || `https://${clientId}.tce.ac.gov.br`
-          
-          const sistema: Sistema = {
+    // Ordenar clientIds por nome formatado
+    const clientIdsOrdenados = [...clientIds].sort((a, b) => {
+      const nomeA = formatClientIdToTitle(a)
+      const nomeB = formatClientIdToTitle(b)
+      return nomeA.localeCompare(nomeB)
+    })
+
+    // Gerar cards dinamicamente
+    return clientIdsOrdenados.map((clientId, index) => {
+      const nome = formatClientIdToTitle(clientId)
+      const cor = coresPadrao[index % coresPadrao.length]
+      // Usar URL do estado (buscada do Keycloak) ou fallback
+      const url = clientUrls.get(clientId) || `https://${clientId}.tce.ac.gov.br`
+
+      return (
+        <div
+          key={clientId}
+          onClick={() => handleSistemaClick({
             id: clientId,
-            nome: formatClientIdToTitle(clientId),
+            nome: nome,
             url: url,
-            cor: coresPadrao[corIndex % coresPadrao.length],
+            cor: cor,
             clientId: clientId,
-          }
+          })}
+          className="bg-white rounded-xl shadow-md hover:shadow-xl transition-all duration-300 cursor-pointer transform hover:-translate-y-1 border border-gray-100 overflow-hidden group flex flex-col"
+        >
+          {/* Barra superior colorida */}
+          <div
+            className="h-2 w-full"
+            style={{ backgroundColor: cor }}
+          ></div>
 
-          sistemas.push(sistema)
-          corIndex++
-        })
+          {/* Conteúdo do card */}
+          <div className="p-6 flex flex-col flex-grow">
+            {/* Título */}
+            <h3
+              className="font-semibold text-dark-green-800 mb-2 group-hover:text-dark-green-700 transition-colors"
+              style={{ fontSize: '1.125rem' }}
+            >
+              {nome}
+            </h3>
 
-        // Ordenar sistemas por nome
-        sistemas.sort((a, b) => a.nome.localeCompare(b.nome))
-
-        setSistemasDisponiveis(sistemas)
-      })
-      .catch((error) => {
-        console.error('Erro ao buscar URLs dos sistemas:', error)
-        // Em caso de erro, criar sistemas com URLs geradas como fallback
-        const sistemas: Sistema[] = clientIds.map((clientId, index) => ({
-          id: clientId,
-          nome: formatClientIdToTitle(clientId),
-          url: `https://${clientId}.tce.ac.gov.br`,
-          cor: coresPadrao[index % coresPadrao.length],
-          clientId: clientId,
-        }))
-        sistemas.sort((a, b) => a.nome.localeCompare(b.nome))
-        setSistemasDisponiveis(sistemas)
-      })
-  }, [])
-
-  const handleLogout = () => {
-    logout()
+            {/* Link/Ação - Fixado na parte inferior */}
+            <div className="flex items-center text-dark-green-700 group-hover:text-dark-green-800 transition-colors mt-auto">
+              <span className="text-sm font-medium" style={{ fontSize: '0.875rem' }}>
+                Acessar sistema
+              </span>
+              <svg
+                className="w-4 h-4 ml-2 transform group-hover:translate-x-1 transition-transform"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+              </svg>
+            </div>
+          </div>
+        </div>
+      )
+    })
   }
 
   /**
@@ -205,57 +292,8 @@ const Dashboard = () => {
             gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))'
           }}
         >
-          {sistemasDisponiveis.map((sistema) => (
-            <div
-              key={sistema.id}
-              onClick={() => handleSistemaClick(sistema)}
-              className="bg-white rounded-xl shadow-md hover:shadow-xl transition-all duration-300 cursor-pointer transform hover:-translate-y-1 border border-gray-100 overflow-hidden group flex flex-col"
-            >
-              {/* Barra superior colorida */}
-              <div
-                className="h-2 w-full"
-                style={{ backgroundColor: sistema.cor || '#235b3c' }}
-              ></div>
-
-              {/* Conteúdo do card */}
-              <div className="p-6 flex flex-col flex-grow">
-                {/* Título */}
-                <h3
-                  className="font-semibold text-dark-green-800 mb-2 group-hover:text-dark-green-700 transition-colors"
-                  style={{ fontSize: '1.125rem' }}
-                >
-                  {sistema.nome}
-                </h3>
-
-                {/* Descrição - removida pois não temos descrição dinâmica */}
-
-                {/* Link/Ação - Fixado na parte inferior */}
-                <div className="flex items-center text-dark-green-700 group-hover:text-dark-green-800 transition-colors mt-auto">
-                  <span className="text-sm font-medium" style={{ fontSize: '0.875rem' }}>
-                    Acessar sistema
-                  </span>
-                  <svg
-                    className="w-4 h-4 ml-2 transform group-hover:translate-x-1 transition-transform"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                  </svg>
-                </div>
-              </div>
-            </div>
-          ))}
+          {renderCards()}
         </div>
-
-        {/* Mensagem quando não há sistemas */}
-        {sistemasDisponiveis.length === 0 && (
-          <div className="bg-white rounded-xl shadow-md p-12 text-center">
-            <p className="text-gray-600" style={{ fontSize: '1rem' }}>
-              Nenhum sistema disponível no momento.
-            </p>
-          </div>
-        )}
       </main>
 
 

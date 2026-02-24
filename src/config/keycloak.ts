@@ -178,8 +178,12 @@ export const loginWithPassword = async (
     const realm = keycloakConfig.realm;
     const clientId = keycloakConfig.clientId;
 
-    // Endpoint do Keycloak para obter token usando Direct Access Grants
-    const tokenEndpoint = `${url}/realms/${realm}/protocol/openid-connect/token`;
+    // Usar proxy em desenvolvimento para evitar problemas de CORS
+    // Em produção, o Keycloak deve estar configurado com CORS adequado
+    const isDevelopment = import.meta.env.DEV;
+    const tokenEndpoint = isDevelopment && url.includes('localhost')
+      ? `/keycloak/realms/${realm}/protocol/openid-connect/token`
+      : `${url}/realms/${realm}/protocol/openid-connect/token`;
 
     // Preparar os dados do formulário
     const formData = new URLSearchParams();
@@ -369,6 +373,12 @@ export const getUserProfile = () => {
 // o erro será propagado para que o interceptor faça logout automático
 export const updateToken = (minValidity: number = 30): Promise<boolean> => {
   return new Promise((resolve, reject) => {
+    // Verificar se o keycloak está inicializado
+    if (!keycloak || !keycloak.authenticated) {
+      resolve(false);
+      return;
+    }
+
     keycloak
       .updateToken(minValidity)
       .then((refreshed) => {
@@ -379,7 +389,17 @@ export const updateToken = (minValidity: number = 30): Promise<boolean> => {
         }
         resolve(refreshed);
       })
-      .catch((error) => {
+      .catch((error: any) => {
+        // Se for erro de rede, não rejeitar imediatamente
+        // Permitir que o token atual seja usado
+        if (error?.message?.includes('NetworkError') || 
+            error?.message?.includes('Failed to fetch') ||
+            error?.message?.includes('Network request failed')) {
+          console.warn('Erro de rede ao atualizar token, usando token atual');
+          resolve(false);
+          return;
+        }
+        
         console.error('Erro ao atualizar token:', error);
         
         // Se o erro for relacionado a refresh token expirado (inatividade > 1800s),
@@ -393,7 +413,17 @@ export const updateToken = (minValidity: number = 30): Promise<boolean> => {
 
 // Configurar refresh automático do token
 keycloak.onTokenExpired = () => {
-  updateToken();
+  updateToken().catch((error) => {
+    // Tratar erros de rede silenciosamente
+    if (error?.message?.includes('NetworkError') || 
+        error?.message?.includes('Failed to fetch') ||
+        error?.message?.includes('Network request failed')) {
+      console.warn('Erro de rede ao atualizar token expirado, tentando novamente mais tarde');
+      return;
+    }
+    // Para outros erros, logar mas não interromper o fluxo
+    console.warn('Erro ao atualizar token expirado:', error);
+  });
 };
 
 export default keycloak;

@@ -76,12 +76,17 @@ export async function getClientRedirectUrl(clientId: string): Promise<string> {
       });
       
       if (systemUrl) {
-        // Extrair a URL base do redirectUri (remover paths específicos)
         try {
           const urlObj = new URL(systemUrl);
-          return `${urlObj.protocol}//${urlObj.host}`;
+          // Manter o pathname completo, removendo apenas wildcards no final
+          let pathname = urlObj.pathname;
+          // Remover wildcards como /*, /**, etc do final do path
+          pathname = pathname.replace(/\/\*+$/, '');
+          // Construir URL completa mantendo o path
+          return `${urlObj.protocol}//${urlObj.host}${pathname}`;
         } catch {
-          return systemUrl;
+          // Se não conseguir fazer parse, retornar a URL original removendo apenas wildcards
+          return systemUrl.replace(/\/\*+$/, '');
         }
       }
     }
@@ -152,9 +157,15 @@ async function fetchClientInfoFromKeycloak(clientId: string): Promise<KeycloakCl
     const keycloakUrl = import.meta.env.VITE_KEYCLOAK_URL || 'http://localhost:8080';
     const realm = import.meta.env.VITE_KEYCLOAK_REALM || 'tceac';
 
+    // Usar proxy em desenvolvimento para evitar problemas de CORS
+    const isDevelopment = import.meta.env.DEV;
+    const apiUrl = isDevelopment && keycloakUrl.includes('localhost')
+      ? `/keycloak/admin/realms/${realm}/clients?clientId=${clientId}`
+      : `${keycloakUrl}/admin/realms/${realm}/clients?clientId=${clientId}`;
+
     // Buscar informações do client via API Admin
     const response = await fetch(
-      `${keycloakUrl}/admin/realms/${realm}/clients?clientId=${clientId}`,
+      apiUrl,
       {
         method: 'GET',
         headers: {

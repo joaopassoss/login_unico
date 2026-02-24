@@ -22,19 +22,36 @@ axiosInstance.interceptors.request.use(
   async (config: InternalAxiosRequestConfig) => {
     try {
       // Atualizar token se estiver perto de expirar (30 segundos)
-      await updateToken();
+      // Usar catch silencioso para evitar que erros de rede interrompam requisições
+      await updateToken().catch((error) => {
+        // Log apenas se for um erro crítico (não NetworkError)
+        if (error?.message && !error.message.includes('NetworkError') && !error.message.includes('Failed to fetch')) {
+          console.warn('Aviso ao atualizar token (não crítico):', error);
+        }
+        // Continuar com o token atual mesmo se a atualização falhar
+      });
       
-      // Obter token atualizado
+      // Obter token atualizado (ou atual se a renovação falhou)
       const token = getToken();
       
       if (token && config.headers) {
         config.headers.Authorization = `Bearer ${token}`;
       }
-    } catch (error) {
+    } catch (error: any) {
+      // Se for um erro de rede, tentar continuar com o token atual
+      if (error?.message?.includes('NetworkError') || error?.message?.includes('Failed to fetch')) {
+        console.warn('Erro de rede ao atualizar token, usando token atual');
+        const token = getToken();
+        if (token && config.headers) {
+          config.headers.Authorization = `Bearer ${token}`;
+        }
+        return config;
+      }
+      
       console.error('Erro ao atualizar token no interceptor:', error);
       
       // Se o updateToken falhar (ex: refresh token expirado por inatividade),
-      // fazer logout automático
+      // fazer logout automático apenas se não for erro de rede
       // Isso acontece quando o usuário está inativo por mais de 1800s (30 minutos)
       // configurado no Realm do Keycloak
       try {
